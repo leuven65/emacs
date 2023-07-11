@@ -79,7 +79,7 @@ Files listed by `git ls-files ARGS' satisfy the predicate."
                ((guard (string-prefix-p "-" (pcomplete-arg)))
                 (pcomplete-here
                  (pcmpl-git--expand-flags
-                  (pcomplete-from-help `(,vc-git-program "help" ,subcmd)
+                  (pcomplete-from-help `(,vc-git-program ,subcmd "-h")
                                        :argument
                                        "-+\\(?:\\[no-\\]\\)?[a-z-]+=?"))))
                ;; Complete modified tracked files and untracked files and
