@@ -7938,7 +7938,7 @@ are done first."
   (let ((handler (find-file-name-handler filename 'make-lock-file-name)))
     (if handler
 	(funcall handler 'make-lock-file-name filename)
-      (files--transform-file-name filename lock-file-name-transforms ".#" ""))))
+      (files--transform-file-name filename lock-file-name-transforms ".#" ".lock"))))
 
 (defun auto-save-file-name-p (filename)
   "Return non-nil if FILENAME can be yielded by `make-auto-save-file-name'.
