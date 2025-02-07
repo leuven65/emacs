@@ -10545,6 +10545,8 @@ check_windows_init_file (void)
 
 /* from w32fns.c  */
 extern void remove_w32_kbdhook (void);
+/* from w32notify.c */
+extern void term_w32notify(void);
 void
 term_ntproc (int ignored)
 {
@@ -10562,6 +10564,10 @@ term_ntproc (int ignored)
   free_wait_pool ();
 
   w32_gdiplus_shutdown ();
+
+#ifdef HAVE_W32NOTIFY
+  term_w32notify ();
+#endif
 }
 
 void
