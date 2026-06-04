@@ -87,7 +87,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include <stddef.h>
 #include <errno.h>
-#include <assert.h>
 
 /* Include CRT headers *before* ms-w32.h.  */
 #include <ms-w32.h>
@@ -95,21 +94,21 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include <windows.h>
 
 #include "lisp.h"
-#include "w32term.h"	/* for enter_crit/leave_crit and WM_EMACS_FILENOTIFY */
-#include "w32common.h"	/* for OS version data */
-#include "w32.h"	/* for w32_strerror */
+#include "w32term.h"    /* for enter_crit/leave_crit and WM_EMACS_FILENOTIFY */
+#include "w32common.h"  /* for OS version data */
+#include "w32.h"        /* for w32_strerror */
 #include "coding.h"
 #include "keyboard.h"
-#include "frame.h"	/* needed by termhooks.h */
-#include "termhooks.h"	/* for FILE_NOTIFY_EVENT */
+#include "frame.h"      /* needed by termhooks.h */
+#include "termhooks.h"  /* for FILE_NOTIFY_EVENT */
 
 #define DIRWATCH_BUFFER_SIZE 16384
 #define DIRWATCH_SIGNATURE 0x01233210
 
 /* Function pointers.  */
 static BOOL (WINAPI *pfnReadDirectoryChangesW) (HANDLE, PVOID, DWORD, BOOL,
-						DWORD, PDWORD, LPOVERLAPPED,
-						LPOVERLAPPED_COMPLETION_ROUTINE);
+                                                DWORD, PDWORD, LPOVERLAPPED,
+                                                LPOVERLAPPED_COMPLETION_ROUTINE);
 
 static HANDLE APC_work_thread;           /* handle to the thread that watches */
 static HANDLE APC_work_thread_terminate; /* event signaling the thread to terminate */
@@ -119,27 +118,32 @@ APC_thread_worker (LPVOID arg)
 {
   DWORD status;
   do {
-    status = WaitForSingleObjectEx(APC_work_thread_terminate, INFINITE, TRUE /*bAlertable*/);
+    status = WaitForSingleObjectEx (APC_work_thread_terminate, INFINITE,
+                                    TRUE /* bAlertable */);
   } while (status == WAIT_IO_COMPLETION);
   return 0;
 }
 
 /* Create APC work thread if it is not created. */
 static HANDLE
-start_APC_work_thread(void)
+start_APC_work_thread (void)
 {
   if (! APC_work_thread)
+  {
+    eassert (APC_work_thread_terminate == NULL);
+    APC_work_thread_terminate = CreateEvent (NULL, FALSE, FALSE, NULL);
+    /* See w32proc.c where it calls CreateThread for the story behind
+       the 2nd and 5th argument in the call to CreateThread.  */
+    APC_work_thread = CreateThread (NULL, 64 * 1024, APC_thread_worker,
+                                    NULL, 0x00010000, NULL);
+    if (!APC_work_thread)
     {
-      assert(APC_work_thread_terminate == NULL);
-      APC_work_thread_terminate = CreateEvent(NULL, FALSE, FALSE, NULL);
-      APC_work_thread = CreateThread(NULL, 64 * 1024, APC_thread_worker, (void*)NULL, 0x00010000, NULL);
-      if (!APC_work_thread)
-	{
-	  DebPrint(("CreateThread for APC_thread_worker failed (%lu)!\n", GetLastError()));
-	  CloseHandle(APC_work_thread_terminate);
-	  APC_work_thread_terminate = NULL;
-	}
+      DebPrint (("CreateThread for APC_thread_worker failed (%lu)!\n",
+        GetLastError ()));
+      CloseHandle (APC_work_thread_terminate);
+      APC_work_thread_terminate = NULL;
     }
+  }
   return APC_work_thread;
 }
 
@@ -151,22 +155,22 @@ static void terminate_APC_work_thread(void)
 
       DWORD waitRes = WaitForSingleObject(APC_work_thread, 500);
       switch (waitRes)
-	{
-	case WAIT_TIMEOUT:
-	  {
-	    DebPrint(("Forcing thread (APC_work_thread) termination.\n"));
-	    TerminateThread(APC_work_thread, 0);
-	  }
-	  break;
-	case WAIT_FAILED:
-	  {
-	    DebPrint(("WaitForSingleObject on APC_work_thread failed (%lu)!\n", GetLastError()));
-	    TerminateThread(APC_work_thread, 0);
-	  }
-	  break;
-	/* case WAIT_OBJECT_0: */
-	/* case WAIT_ABANDONED: */
-	}
+        {
+        case WAIT_TIMEOUT:
+          {
+            DebPrint(("Forcing thread (APC_work_thread) termination.\n"));
+            TerminateThread(APC_work_thread, 0);
+          }
+          break;
+        case WAIT_FAILED:
+          {
+            DebPrint(("WaitForSingleObject on APC_work_thread failed (%lu)!\n", GetLastError()));
+            TerminateThread(APC_work_thread, 0);
+          }
+          break;
+        /* case WAIT_OBJECT_0: */
+        /* case WAIT_ABANDONED: */
+        }
 
       CloseHandle(APC_work_thread_terminate);
       APC_work_thread_terminate = NULL;
@@ -176,12 +180,12 @@ static void terminate_APC_work_thread(void)
 }
 
 struct notification {
-  BYTE *buf;		/* buffer for ReadDirectoryChangesW */
-  OVERLAPPED *io_info;	/* the OVERLAPPED structure for async I/O */
-  BOOL subtree;		/* whether to watch subdirectories */
-  DWORD filter;		/* bit mask for events to watch */
-  char *watchee;	/* the file we are interested in, UTF-8 encoded */
-  HANDLE dir;		/* handle to the watched directory */
+  BYTE *buf;            /* buffer for ReadDirectoryChangesW */
+  OVERLAPPED *io_info;  /* the OVERLAPPED structure for async I/O */
+  BOOL subtree;         /* whether to watch subdirectories */
+  DWORD filter;         /* bit mask for events to watch */
+  char *watchee;        /* the file we are interested in, UTF-8 encoded */
+  HANDLE dir;           /* handle to the watched directory */
   unsigned signature;
 };
 
@@ -207,16 +211,17 @@ create_notification(const char *file, HANDLE hdir, BOOL subdirs, DWORD flags)
 }
 
 static void
-free_notification(struct notification* dirwatch)
+free_notification (struct notification *dirwatch)
 {
-  if (dirwatch->dir != NULL && dirwatch->dir != INVALID_HANDLE_VALUE)
-    {
-      CloseHandle(dirwatch->dir);
-    }
-  xfree(dirwatch->buf);
-  xfree(dirwatch->io_info);
-  xfree(dirwatch->watchee);
-  xfree(dirwatch);
+  /* By convention a closed/failed handle is recorded as NULL here;
+     create_dir_handle's INVALID_HANDLE_VALUE result is normalized to
+     NULL before it is ever stored in dirwatch->dir.  */
+  if (dirwatch->dir != NULL)
+    CloseHandle (dirwatch->dir);
+  xfree (dirwatch->buf);
+  xfree (dirwatch->io_info);
+  xfree (dirwatch->watchee);
+  xfree (dirwatch);
 }
 
 /* Used for communicating notifications to the main thread.  */
@@ -252,7 +257,7 @@ send_notifications (struct notifications_set *ns)
     PostThreadMessage (dwMainThreadId, WM_EMACS_FILENOTIFY, 0, 0);
   else if (FRAME_W32_P (f))
     PostMessage (FRAME_W32_WINDOW (f),
-		 WM_EMACS_FILENOTIFY, 0, 0);
+                 WM_EMACS_FILENOTIFY, 0, 0);
   /* When we are running in batch mode, there's no one to send a
      message, so we just signal the data is available and hope
      sys_select will be called soon and will read the data.  */
@@ -283,16 +288,16 @@ create_notifications_set(struct notification* dirwatch, DWORD bytes_ret)
       memset (ns, 0, sizeof(struct notifications_set));
       ns->notifications = malloc (bytes_ret);
       if (ns->notifications)
-	{
-	  memcpy (ns->notifications, dirwatch->buf, bytes_ret);
-	  ns->size = bytes_ret;
-	  ns->desc = dirwatch;
-	}
+        {
+          memcpy (ns->notifications, dirwatch->buf, bytes_ret);
+          ns->size = bytes_ret;
+          ns->desc = dirwatch;
+        }
       else
-	{
-	  free (ns);
-	  ns = NULL;
-	}
+        {
+          free (ns);
+          ns = NULL;
+        }
     }
   else
     {
@@ -307,35 +312,32 @@ static VOID CALLBACK
 APC_callback_watch_completion (DWORD status, DWORD bytes_ret, OVERLAPPED *io_info);
 
 static bool
-read_directory_changes(struct notification* dirwatch)
+read_directory_changes (struct notification *dirwatch)
 {
   /* this function should run in APC_work_thread. */
-  assert(GetCurrentThreadId() == GetThreadId(APC_work_thread));
+  eassert (GetCurrentThreadId () == GetThreadId (APC_work_thread));
 
-  assert(dirwatch->dir != INVALID_HANDLE_VALUE);
   if (dirwatch->dir == NULL)
-    {
-      return false;
-    }
+    return false;
 
   DWORD _bytes = 0;
   BOOL  bSucceed   = (*pfnReadDirectoryChangesW)(dirwatch->dir,
-						 dirwatch->buf,
-						 DIRWATCH_BUFFER_SIZE,
-						 dirwatch->subtree,
-						 dirwatch->filter,
-						 &_bytes,
-						 dirwatch->io_info,
-						 APC_callback_watch_completion);
+                                                 dirwatch->buf,
+                                                 DIRWATCH_BUFFER_SIZE,
+                                                 dirwatch->subtree,
+                                                 dirwatch->filter,
+                                                 &_bytes,
+                                                 dirwatch->io_info,
+                                                 APC_callback_watch_completion);
 
   if (! bSucceed)
-    {
-      DebPrint(("ReadDirectoryChangesW error: %lu\n", GetLastError()));
-      /* If this call fails, it means that the directory is not
-	 watchable any more.  */
-      CloseHandle(dirwatch->dir);
-      dirwatch->dir = NULL;
-    }
+  {
+    DebPrint(("ReadDirectoryChangesW error: %lu\n", GetLastError()));
+    /* If this call fails, it means that the directory is not
+       watchable any more.  */
+    CloseHandle(dirwatch->dir);
+    dirwatch->dir = NULL;
+  }
 
   return bSucceed;
 }
@@ -344,7 +346,7 @@ static VOID CALLBACK
 APC_callback_watch_start (ULONG_PTR arg)
 {
   /* this function should be executed in APC_work_thread. */
-  assert(GetCurrentThreadId() == GetThreadId(APC_work_thread));
+  eassert(GetCurrentThreadId() == GetThreadId(APC_work_thread));
 
   struct notification* dirwatch = (struct notification*)arg;
   read_directory_changes(dirwatch);
@@ -367,7 +369,17 @@ static VOID CALLBACK
 APC_callback_watch_completion (DWORD status, DWORD bytes_ret, OVERLAPPED *io_info)
 {
   /* this function should be executed in APC_work_thread. */
-  assert(GetCurrentThreadId() == GetThreadId(APC_work_thread));
+  eassert (GetCurrentThreadId () == GetThreadId (APC_work_thread));
+
+  /* Who knows what happened?  Perhaps the OVERLAPPED structure was
+     freed by someone already?  In any case, we cannot do anything
+     with this request, so just punt and skip it.  This MUST be checked
+     before dereferencing io_info->hEvent below.  */
+  if (!io_info)
+  {
+    DebPrint (("APC_callback_watch_completion: io_info is null.\n"));
+    return;
+  }
 
   /* We have a pointer to our dirwatch structure conveniently stashed
      away in the hEvent member of the OVERLAPPED struct.  According to
@@ -377,33 +389,23 @@ APC_callback_watch_completion (DWORD status, DWORD bytes_ret, OVERLAPPED *io_inf
   struct notification *dirwatch = (struct notification *)io_info->hEvent;
 
   if (status == ERROR_OPERATION_ABORTED)
-    {
-      /* We've been called because the main thread told us to issue
-	 CancelIo on the directory we watch, and watch_end did so.
-	 We must exit, without issuing another call to
-	 ReadDirectoryChangesW. */
-      free_notification(dirwatch);
-      return;
-    }
+  {
+    /* We've been called because the main thread told us to issue
+       CancelIo on the directory we watch, and watch_end did so.
+       We must exit, without issuing another call to
+       ReadDirectoryChangesW. */
+    free_notification (dirwatch);
+    return;
+  }
 
-  /* /\* Who knows what happened?  Perhaps the OVERLAPPED structure was */
-  /*    freed by someone already?  In any case, we cannot do anything */
-  /*    with this request, so just punt and skip it.  FIXME: should we */
-  /*    raise the 'terminate' flag in this case?  *\/ */
-  /* if (!io_info) */
-  /*   { */
-  /*     DebPrint(("watch_completion: io_info is null.\n")); */
-  /*     return; */
-  /*   } */
-
-  struct notifications_set *ns = create_notifications_set(dirwatch, bytes_ret);
+  struct notifications_set *ns = create_notifications_set (dirwatch, bytes_ret);
 
   /* Calling ReadDirectoryChangesW quickly to watch again for new
      notifications.  */
-  read_directory_changes(dirwatch);
+  read_directory_changes (dirwatch);
 
   if (ns)
-    send_notifications(ns);
+    send_notifications (ns);
 }
 
 /* An APC routine to cancel outstanding directory watch.  Invoked by
@@ -415,21 +417,21 @@ static VOID CALLBACK
 APC_callback_watch_end (ULONG_PTR arg)
 {
   /* this function should be executed in APC_work_thread. */
-  assert(GetCurrentThreadId() == GetThreadId(APC_work_thread));
+  eassert(GetCurrentThreadId() == GetThreadId(APC_work_thread));
 
   struct notification* dirwatch = (struct notification*)arg;
-  assert(dirwatch->dir != INVALID_HANDLE_VALUE);
+  eassert(dirwatch->dir != INVALID_HANDLE_VALUE);
   if (dirwatch->dir != NULL)
     {
       /* Only the thread that issued the outstanding I/O call can call
-	 CancelIo on it.  (CancelIoEx is available only since Vista.)
-	 So we need to queue an APC for the worker thread telling it
-	 to terminate.  */
+         CancelIo on it.  (CancelIoEx is available only since Vista.)
+         So we need to queue an APC for the worker thread telling it
+         to terminate.  */
       if (CancelIo(dirwatch->dir))
-	{
-	  /* the completion function will free the notification */
-	  return;
-	}
+        {
+          /* the completion function will free the notification */
+          return;
+        }
       DebPrint(("CancelIo failed (%lu)!\n", GetLastError()));
     }
   free_notification(dirwatch);
@@ -446,9 +448,9 @@ APC_watch_end(struct notification* dirwatch)
 }
 
 static HANDLE
-create_dir_handle(const char *parent_dir, const char *file)
+create_dir_handle (const char *parent_dir, const char *file)
 {
-  assert(file);
+  eassert (file);
   /* Do not follow symlinks, so that the caller could watch symlink
      files.  */
   DWORD crflags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED;
@@ -461,18 +463,18 @@ create_dir_handle(const char *parent_dir, const char *file)
 
       filename_to_utf16 (parent_dir, dir_w);
       if (*file)
-	filename_to_utf16 (file, file_w);
+        filename_to_utf16 (file, file_w);
       else
-	file_w[0] = 0;
+        file_w[0] = 0;
 
       return CreateFileW (dir_w,
-			  FILE_LIST_DIRECTORY,
-			  /* FILE_SHARE_DELETE doesn't preclude other
-			     processes from deleting files inside
-			     parent_dir.  */
-			  FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-			  NULL, OPEN_EXISTING, crflags,
-			  NULL);
+                          FILE_LIST_DIRECTORY,
+                          /* FILE_SHARE_DELETE doesn't preclude other
+                             processes from deleting files inside
+                             parent_dir.  */
+                          FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+                          NULL, OPEN_EXISTING, crflags,
+                          NULL);
     }
   else
     {
@@ -480,15 +482,15 @@ create_dir_handle(const char *parent_dir, const char *file)
 
       filename_to_ansi (parent_dir, dir_a);
       if (*file)
-	filename_to_ansi (file, file_a);
+        filename_to_ansi (file, file_a);
       else
-	file_a[0] = '\0';
+        file_a[0] = '\0';
 
       return CreateFileA (dir_a,
-			  FILE_LIST_DIRECTORY,
-			  FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-			  NULL, OPEN_EXISTING, crflags,
-			  NULL);
+                          FILE_LIST_DIRECTORY,
+                          FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+                          NULL, OPEN_EXISTING, crflags,
+                          NULL);
     }
 }
 
@@ -511,16 +513,14 @@ add_watch (const char *parent_dir, const char *file, BOOL subdirs, DWORD flags)
   if (hdir == INVALID_HANDLE_VALUE)
     return NULL;
 
-  struct notification* dirwatch = create_notification(file, hdir, subdirs, flags);
-  if (! APC_watch_start(dirwatch))
-    {
-      free_notification(dirwatch);
-      return NULL;
-    }
-  else
-    {
-      return dirwatch;
-    }
+  struct notification *dirwatch =
+    create_notification (file, hdir, subdirs, flags);
+  if (! APC_watch_start (dirwatch))
+  {
+    free_notification (dirwatch);
+    return NULL;
+  }
+  return dirwatch;
 }
 
 /* Stop watching a directory specified by a pointer to its dirwatch object.  */
@@ -632,7 +632,7 @@ generate notifications correctly, though.  */)
     {
       errno = ENOSYS;
       report_file_notify_error ("Watching filesystem events is not supported",
-				Qnil);
+                                Qnil);
     }
   else
     eassert (pfnReadDirectoryChangesW);
@@ -644,12 +644,12 @@ generate notifications correctly, though.  */)
   if (NILP (Ffile_directory_p (file)))
     {
       /* This should only happen if we are called directly, not via
-	 filenotify.el.  If BASEFN is empty, the argument was the root
-	 directory on its drive.  */
+         filenotify.el.  If BASEFN is empty, the argument was the root
+         directory on its drive.  */
       dirfn = ENCODE_FILE (Ffile_name_directory (file));
       basefn = ENCODE_FILE (Ffile_name_nondirectory (file));
       if (*SDATA (basefn) == '\0')
-	subdirs = TRUE;
+        subdirs = TRUE;
     }
   else
     {
@@ -663,26 +663,26 @@ generate notifications correctly, though.  */)
   flags = filter_list_to_flags (filter);
 
   dirwatch = add_watch (SSDATA (dirfn), NILP (basefn) ? "" : SSDATA (basefn),
-			subdirs, flags);
+                        subdirs, flags);
   if (!dirwatch)
     {
       DWORD err = GetLastError ();
 
       errno = EINVAL;
       if (err)
-	{
-	  errstr = w32_strerror (err);
-	  if (!NILP (Vlocale_coding_system))
-	    lisp_errstr
-	      = code_convert_string_norecord (build_unibyte_string (errstr),
-					      Vlocale_coding_system, 0);
-	  else
-	    lisp_errstr = build_string (errstr);
-	  report_file_notify_error ("Cannot watch file",
-				    Fcons (lisp_errstr, Fcons (file, Qnil)));
-	}
+        {
+          errstr = w32_strerror (err);
+          if (!NILP (Vlocale_coding_system))
+            lisp_errstr
+              = code_convert_string_norecord (build_unibyte_string (errstr),
+                                              Vlocale_coding_system, 0);
+          else
+            lisp_errstr = build_string (errstr);
+          report_file_notify_error ("Cannot watch file",
+                                    Fcons (lisp_errstr, Fcons (file, Qnil)));
+        }
       else
-	report_file_notify_error ("Cannot watch file", Fcons (file, Qnil));
+        report_file_notify_error ("Cannot watch file", Fcons (file, Qnil));
     }
   /* Store watch object in watch list. */
   watch_descriptor = make_mint_ptr (dirwatch);
@@ -712,12 +712,12 @@ WATCH-DESCRIPTOR should be an object returned by `w32notify-add-watch'.  */)
       watch_list = Fdelete (watch_object, watch_list);
       dirwatch = (struct notification *) xmint_pointer (watch_descriptor);
       if (w32_valid_pointer_p (dirwatch, sizeof(struct notification)))
-	status = remove_watch (dirwatch);
+        status = remove_watch (dirwatch);
     }
 
   if (status == -1)
     report_file_notify_error ("Invalid watch descriptor",
-			      Fcons (watch_descriptor, Qnil));
+                              Fcons (watch_descriptor, Qnil));
 
   return Qnil;
 }
@@ -748,10 +748,10 @@ watch by calling `w32notify-rm-watch' also makes it invalid.  */)
   if (!NILP (watch_object))
     {
       struct notification *dirwatch =
-	(struct notification *) xmint_pointer (watch_descriptor);
+        (struct notification *) xmint_pointer (watch_descriptor);
       if (w32_valid_pointer_p (dirwatch, sizeof(struct notification))
-	  && dirwatch->dir != NULL)
-	return Qt;
+          && dirwatch->dir != NULL)
+        return Qt;
     }
 
   return Qnil;
@@ -800,8 +800,15 @@ term_w32notify (void);
 void
 term_w32notify (void)
 {
-  /* APC_work_thread */
-  terminate_APC_work_thread();
+  /* NOTE: at this point the main message loop is gone, so any APC we
+     queue to APC_work_thread (e.g. APC_callback_watch_end) could still
+     run, but nothing will drain notifications_set_head afterwards.
+     terminate_APC_work_thread signals the worker and, on timeout,
+     falls back to TerminateThread.  Outstanding overlapped reads are
+     abandoned with their owning process, so the OS reclaims the
+     buffers; we therefore do not attempt to xfree the remaining
+     dirwatch objects (doing so would race with kernel writes).  */
+  terminate_APC_work_thread ();
 
   /* notifications_set_head */
 
