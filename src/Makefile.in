@@ -707,11 +707,13 @@ else
 	  $(ALLOBJS) $(LIBEGNU_ARCHIVE) $(W32_RES_LINK) $(LIBES)
 endif
 ifeq ($(HAVE_PDUMPER),yes)
+	sleep 2 # avoid file permission error
 	$(AM_V_at)$(MAKE_PDUMPER_FINGERPRINT) $@.tmp
 ifeq ($(DO_CODESIGN),yes)
 	codesign -s - -f $@.tmp
 endif
 endif
+	sleep 2 # avoid file permission error
 	$(AM_V_at)mv $@.tmp $@
 	$(MKDIR_P) $(etc)
 

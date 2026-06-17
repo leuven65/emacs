@@ -297,9 +297,9 @@ use_gamedir=$(gameuser)$(gamegroup)
 # INSTALL-type commands from the directory containing the Makefile.
 # This explains (I think) the cd thisdir seen in several install rules.
 SYSTEM_TYPE = @SYSTEM_TYPE@
-INSTALL = @INSTALL@
-INSTALL_PROGRAM = @INSTALL_PROGRAM@
-INSTALL_DATA = @INSTALL_DATA@
+INSTALL = cp -f
+INSTALL_PROGRAM = cp -f
+INSTALL_DATA = cp -f
 INSTALL_INFO = @INSTALL_INFO@
 ifeq ($(SYSTEM_TYPE),cygwin)
   INSTALL_ELN = $(INSTALL)
@@ -746,7 +746,6 @@ install-arch-indep: lisp install-info install-man ${INSTALL_ARCH_INDEP_EXTRA}
 	      [ "$${dir}" != "${srcdir}/etc" ] && \
 	        rm -f $${subdir}/[mM]akefile*[.-]in $${subdir}/[mM]akefile ; \
 	    done ); \
-	  find "$${dest}" -exec chown $${installuser} {} ';' ;\
 	done
 	-rm -f "$(DESTDIR)${lispdir}/subdirs.el"
 	umask 022; $(srcdir)/build-aux/update-subdirs "$(DESTDIR)${lispdir}"
