@@ -5219,20 +5219,47 @@ lookup_named_face (struct window *w, struct frame *f,
 }
 
 
+/* Return a realized face ID for the basic face whose canonical face-id is
+   FACE_ID.  The return value will usually simply be FACE_ID, unless that
+   basic face has been remapped via Vface_remapping_alist.  If the requested
+   basic face is unavailable, use the default face.  */
+static int
+lookup_cached_basic_face (struct frame *f, int face_id)
+{
+  struct face *face = FACE_FROM_ID_OR_NULL (f, face_id);
+  if (face)
+    return face->id;
+
+  if (!FACE_FROM_ID_OR_NULL (f, DEFAULT_FACE_ID)
+      && !realize_basic_faces (f))
+    emacs_abort ();
+
+  face = FACE_FROM_ID_OR_NULL (f, face_id);
+  if (!face)
+    face = FACE_FROM_ID_OR_NULL (f, DEFAULT_FACE_ID);
+  if (!face)
+    emacs_abort ();
+
+  return face->id;
+}
+
 /* Return the display face-id of the basic face whose canonical face-id
    is FACE_ID.  The return value will usually simply be FACE_ID, unless that
-   basic face has been remapped via Vface_remapping_alist.  This function is
-   conservative: if something goes wrong, it will simply return FACE_ID
-   rather than signal an error.  Window W, if non-NULL, is used to filter
-   face specifications for remapping.  */
+   basic face has been remapped via Vface_remapping_alist.  Window W, if
+   non-NULL, is used to filter face specifications for remapping.  */
 int
 lookup_basic_face (struct window *w, struct frame *f, int face_id)
 {
   Lisp_Object name, mapping;
   int remapped_face_id;
 
+  /* The face cache is initialized later for some frames.  Preserve the
+     canonical ID until then.  */
+  if (!FRAME_FACE_CACHE (f))
+    return face_id;
+
   if (NILP (Vface_remapping_alist))
-    return face_id;		/* Nothing to do.  */
+    return lookup_cached_basic_face (f, face_id);
 
   switch (face_id)
     {
@@ -5283,9 +5310,12 @@ lookup_basic_face (struct window *w, struct frame *f, int face_id)
      lookup the face using NAME, which will handle the remapping too.  */
   remapped_face_id = lookup_named_face (w, f, name, false);
   if (remapped_face_id < 0)
-    return face_id;		/* Give up. */
+    return lookup_cached_basic_face (f, face_id);
 
-  return remapped_face_id;
+  if (FACE_FROM_ID_OR_NULL (f, remapped_face_id))
+    return remapped_face_id;
+
+  return lookup_cached_basic_face (f, face_id);
 }
 
 

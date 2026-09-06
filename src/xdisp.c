@@ -6218,12 +6218,16 @@ handle_single_display_spec (struct it *it, Lisp_Object spec, Lisp_Object object,
 	      else if (NUMBERP (it->font_height))
 		{
 		  /* Value is a multiple of the canonical char height.  */
-		  struct face *f;
+		  int default_face_id =
+		    lookup_basic_face (it->w, it->f, DEFAULT_FACE_ID);
+		  struct face *face =
+		    FACE_FROM_ID_OR_NULL (it->f, default_face_id);
 
-		  f = FACE_FROM_ID (it->f,
-				    lookup_basic_face (it->w, it->f, DEFAULT_FACE_ID));
-		  new_height = (XFLOATINT (it->font_height)
-				* XFIXNUM (f->lface[LFACE_HEIGHT_INDEX]));
+		  if (!face && default_face_id != DEFAULT_FACE_ID)
+		    face = FACE_FROM_ID_OR_NULL (it->f, DEFAULT_FACE_ID);
+		  if (face)
+		    new_height = (XFLOATINT (it->font_height)
+				  * XFIXNUM (face->lface[LFACE_HEIGHT_INDEX]));
 		}
 	      else if (enable_eval_p)
 		{
@@ -24255,15 +24259,21 @@ append_space_for_newline (struct it *it, bool default_face_p)
 #endif
 	  )
 	{
-	  const int local_default_face_id =
+	  int local_default_face_id =
 	    lookup_basic_face (it->w, it->f, DEFAULT_FACE_ID);
+	  struct face *default_face =
+	    FACE_FROM_ID_OR_NULL (it->f, local_default_face_id);
+
+	  if (!default_face && local_default_face_id != DEFAULT_FACE_ID)
+	    {
+	      local_default_face_id = DEFAULT_FACE_ID;
+	      default_face = FACE_FROM_ID_OR_NULL (it->f, local_default_face_id);
+	    }
 
 #ifdef HAVE_WINDOW_SYSTEM
 	  if (FRAME_WINDOW_P (it->f))
 	    {
-	      struct face *default_face
-		= FACE_FROM_ID (it->f, local_default_face_id);
-	      struct font *font = (default_face->font
+	      struct font *font = (default_face && default_face->font
 	                           ? default_face->font
 	                           : FRAME_FONT (it->f));
 	      char_width = (font->average_width
@@ -24271,7 +24281,7 @@ append_space_for_newline (struct it *it, bool default_face_p)
 	                    : font->space_width);
 	    }
 #endif
-	  if (default_face_p)
+	  if (default_face_p && default_face)
 	    it->face_id = local_default_face_id;
 	}
       /* Corner case for when display-fill-column-indicator-mode
@@ -24458,7 +24468,10 @@ extend_face_to_end_of_line (struct it *it)
   struct face *default_face =
     FACE_FROM_ID_OR_NULL (f, lookup_basic_face (it->w, f, DEFAULT_FACE_ID));
   if (!default_face)
-    return;
+    {
+      unbind_to (count, Qnil);
+      return;
+    }
 
   const int extend_face_id =
     (it->face_id == default_face->id || it->s != NULL)
@@ -24482,6 +24495,13 @@ extend_face_to_end_of_line (struct it *it)
      place glyphs) a non-default background.  The approach is analogous
      to 'maybe_produce_line_number' for the line-number area.  */
   int margin_fill_face_id = lookup_basic_face (it->w, f, MARGIN_FACE_ID);
+  struct face *margin_fill_face =
+    FACE_FROM_ID_OR_NULL (f, margin_fill_face_id);
+  if (!margin_fill_face)
+    {
+      margin_fill_face_id = default_face->id;
+      margin_fill_face = default_face;
+    }
 
   /* Skip if none of the conditions that require extending the face to the
      end of line are met: text face extends to EOL, box/underline/etc are
@@ -24499,7 +24519,7 @@ extend_face_to_end_of_line (struct it *it)
 #endif
       && !it->glyph_row->reversed_p
       && !display_fill_column_indicator
-      && !(FACE_FROM_ID (f, margin_fill_face_id)->background
+      && !(margin_fill_face->background
 	   != FRAME_BACKGROUND_PIXEL (f)
 	   && (WINDOW_LEFT_MARGIN_WIDTH (it->w) > 0
 	       || WINDOW_RIGHT_MARGIN_WIDTH (it->w) > 0)))
@@ -26763,9 +26783,12 @@ display_line (struct it *it, int cursor_vpos)
 	  {
 	    int margin_face_id =
 	      lookup_basic_face (it->w, it->f, MARGIN_FACE_ID);
+	    struct face *margin_face =
+	      FACE_FROM_ID_OR_NULL (it->f, margin_face_id);
 	    if ((lookup_basic_face (it->w, it->f, DEFAULT_FACE_ID)
 	         != DEFAULT_FACE_ID
-	         || FACE_FROM_ID (it->f, margin_face_id)->background
+	         || !margin_face
+	         || margin_face->background
 	         != FRAME_BACKGROUND_PIXEL (it->f))
 	        && (WINDOW_LEFT_MARGIN_WIDTH (it->w) > 0
 	            || WINDOW_RIGHT_MARGIN_WIDTH (it->w) > 0))
