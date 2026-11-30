@@ -2280,7 +2280,16 @@ CHAR_TABLE_EXTRA_SLOTS (struct Lisp_Char_Table *ct)
 /* Save and restore the instruction and environment pointers,
    without affecting the signal mask.  */
 
-#ifdef HAVE__SETJMP
+#if defined MINGW_W64 && defined __x86_64__
+/* MinGW-w64 made _setjmp take the SEH estabilisher frame as its 2nd
+   argument, and its setjmp macro now passes %rsp (__builtin_stack_address)
+   there, which longjmp cannot unwind from when the calling function has a
+   frame pointer.  Pass the real frame address instead (matching the
+   pre-2026-11 macro).  */
+typedef jmp_buf sys_jmp_buf;
+# define sys_setjmp(j) _setjmp ((j), __builtin_frame_address (0))
+# define sys_longjmp(j, v) longjmp ((j), (v))
+#elif defined HAVE__SETJMP
 typedef jmp_buf sys_jmp_buf;
 # define sys_setjmp(j) _setjmp (j)
 # define sys_longjmp(j, v) _longjmp (j, v)
